@@ -15,6 +15,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import subprocess
 import sys
 from unittest.mock import patch
 
@@ -89,19 +90,44 @@ CASES = [
         (False, "0 of 0 site(s) executed - nothing was checked, not a pass"),
     ),
     ("mutator baseline failed", gate.judge_mutator(2, MUTATOR_CLEAN), (False, "baseline tests failed")),
+    ("mutator tool error overrides clean totals", gate.judge_mutator(1, MUTATOR_CLEAN), (False, "tool error (exit 1)")),
 ]
+
+
+# Synthetic trust-boundary regressions, not recorded upstream output.
+# The last standalone Total row is authoritative even when it cannot be parsed.
+for label, code, text, want in [
+    ("clean then malformed Total fails closed", 0, MUTATOR_CLEAN + "Total malformed\n",
+     (False, "0 of 0 site(s) executed - nothing was checked, not a pass")),
+    ("malformed then clean Total accepts final row", 0, "Total malformed\n" + MUTATOR_CLEAN,
+     (True, "all 2 site(s) killed")),
+    ("last valid Total with survivors wins", 0, MUTATOR_CLEAN + MUTATOR_SURVIVED,
+     (False, "1 of 2 site(s) survived")),
+    ("last valid clean Total wins", 0, MUTATOR_SURVIVED + MUTATOR_CLEAN,
+     (True, "all 2 site(s) killed")),
+    ("truncated final Total fails closed", 0, MUTATOR_CLEAN + "Total\n",
+     (False, "0 of 0 site(s) executed - nothing was checked, not a pass")),
+    ("indented malformed final Total fails closed", 0, MUTATOR_CLEAN + " \tTotal \tmalformed\n",
+     (False, "0 of 0 site(s) executed - nothing was checked, not a pass")),
+    ("Total prefix lookalikes are ordinary text", 0, MUTATOR_CLEAN + "Totals malformed\nTotalCount malformed\n",
+     (True, "all 2 site(s) killed")),
+    ("embedded Total is ordinary text", 0, MUTATOR_CLEAN + "diagnostic mentions Total malformed\n",
+     (True, "all 2 site(s) killed")),
+    ("tool error overrides malformed final Total", 1, MUTATOR_CLEAN + "Total malformed\n",
+     (False, "tool error (exit 1)")),
+]:
+    CASES.append((f"mutator {label}", gate.judge_mutator(code, text), want))
 
 
 def argument_result(argv: list[str]) -> tuple[int, int]:
     # No external tools: pin validation before either stage can run.
-    with patch.object(gate, "crapper", return_value=("crapper", True, "stub", "")) as crap, \
-         patch.object(gate, "dryer", return_value=("dryer", True, "stub", "")) as dry, \
+    with patch.object(gate, "threshold_stage", return_value=("stub", True, "stub", "")) as stage, \
          contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         try:
             code = gate.main(argv)
         except SystemExit as exc:
             code = exc.code
-        return code, crap.call_count + dry.call_count
+        return code, stage.call_count
 
 
 for option, values in [("--crap", ["nan", "inf", "-inf", "-1"]),
@@ -110,6 +136,61 @@ for option, values in [("--crap", ["nan", "inf", "-inf", "-1"]),
         CASES.append((f"reject {option}={value} before tools", argument_result([f"{option}={value}"]), (2, 0)))
 for argv in [[], ["--crap=0", "--dry=0"], ["--crap=15", "--dry=1"]]:
     CASES.append((f"valid thresholds {argv}", argument_result(argv), (0, 2)))
+
+
+def stage_result(name: str, changed: bool) -> tuple:
+    limit, judge = (10.0, gate.judge_crapper) if name == "crapper" else (0.82, gate.judge_dryer)
+    code, stdout = (2, "CRAP report\n") if name == "crapper" else (0, "DUPLICATE score=1.00\n")
+    stderr = "tool diagnostic\n"
+    with patch.object(gate.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)) as run:
+        result = gate.threshold_stage(name, ["a.py", "b.py"], limit, changed, judge)
+    command = [gate.PY, "-m", name, "--threshold", str(limit), "a.py", "b.py"]
+    if changed:
+        command.append("--changed")
+    return result, run.call_args == ((command,), {"capture_output": True, "text": True})
+
+
+for name, note, stdout in [
+    ("crapper", "CRAP over 10.0", "CRAP report\n"),
+    ("dryer", "1 duplicate pair(s) at or above 0.82", "DUPLICATE score=1.00\n"),
+]:
+    for changed in (False, True):
+        CASES.append((f"{name} stage changed={changed}: argv, verdict, stdout+stderr",
+                      stage_result(name, changed),
+                      ((name, False, note, stdout + "tool diagnostic\n"), True)))
+
+
+def main_result(argv: list[str], responses: list[tuple[int, str, str]]) -> tuple:
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with patch.object(gate.subprocess, "run", side_effect=[
+        subprocess.CompletedProcess([], code, out, err) for code, out, err in responses
+    ]) as run, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = gate.main(argv)
+    return code, stdout.getvalue(), stderr.getvalue(), [call.args[0] for call in run.call_args_list]
+
+
+code, out, err, commands = main_result([], [(0, "hidden crapper\n", ""), (0, "hidden dryer\n", "")])
+CASES.append(("default CLI: thresholds, paths, clean exit and quiet tools",
+              (code, out.endswith("\nclean\n"), "hidden" not in out, err, commands),
+              (0, True, True, "", [
+                  [gate.PY, "-m", "crapper", "--threshold", "10.0", "."],
+                  [gate.PY, "-m", "dryer", "--threshold", "0.82", "."],
+              ])))
+code, out, err, commands = main_result(
+    ["a.py", "b.py", "--crap=15", "--dry=1", "--changed", "--mutator"],
+    [(2, "crapper stdout\n", "crapper stderr\n"),
+     (0, "DUPLICATE score=1.00\n", "dryer stderr\n"),
+     (1, MUTATOR_CLEAN, "mutator stderr\n")],
+)
+CASES.append(("custom CLI: all failed stages retain raw streams and exit 2",
+              (code, out.endswith("\n3 failing step(s)\n"), err, commands,
+               all(text in out for text in ["crapper stdout\ncrapper stderr", "DUPLICATE score=1.00\ndryer stderr",
+                                            MUTATOR_CLEAN, "mutator stderr", "tool error (exit 1)"])),
+              (2, True, "", [
+                  [gate.PY, "-m", "crapper", "--threshold", "15.0", "a.py", "b.py", "--changed"],
+                  [gate.PY, "-m", "dryer", "--threshold", "1.0", "a.py", "b.py", "--changed"],
+                  [gate.PY, "-m", "mutator", "a.py", "b.py", "--changed"],
+              ], True)))
 
 
 def main() -> int:
