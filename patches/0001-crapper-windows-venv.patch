@@ -1,0 +1,24 @@
+diff --git a/src/crapper/runners.py b/src/crapper/runners.py
+index 9b02fbc..e4f7ecd 100644
+--- a/src/crapper/runners.py
++++ b/src/crapper/runners.py
+@@ -331,10 +331,18 @@ def python_roots(root: Path, files: list[Path]) -> list[Path]:
+ 
+ 
+ def _python_executable(package: Path) -> str:
+-    for relative in (".venv/bin/python", "venv/bin/python"):
++    for relative in (
++        ".venv/bin/python",
++        "venv/bin/python",
++        ".venv/Scripts/python.exe",
++        "venv/Scripts/python.exe",
++    ):
+         candidate = package / relative
+         if candidate.is_file():
+             return str(candidate)
++    # Windows installs rarely expose a python3 shim; ask the running interpreter.
++    if shutil.which("python3") is None:
++        return sys.executable
+     return "python3"
+ 
+ 
