@@ -1,4 +1,5 @@
-<# Tests the native-command guard without running the installer or downloading tools.
+<# Tests the native-command guard and installer flow with isolated fake external tools.
+   No real installation, downloads or junction operations.
    Run: pwsh -NoProfile -File tests/installer-selftest.ps1
 #>
 $ErrorActionPreference = 'Stop'
@@ -87,4 +88,114 @@ try {
     Remove-Item Function:\git, Function:\python -ErrorAction SilentlyContinue
     if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
     Remove-Variable InstallerGitCalls, InstallerFailAt -Scope Global -ErrorAction SilentlyContinue
+}
+
+# Simulated upgrades/retries: execute the installer, but fake every external tool.
+# No real clone, venv, pip, network failure or Windows junction is performed.
+$recoveryTemp = Join-Path ([IO.Path]::GetTempPath()) ('ub recovery ' + [guid]::NewGuid())
+$recoveryRoot = Join-Path $recoveryTemp 'root'
+$recoverySkills = Join-Path $recoveryTemp 'skills'
+$recoveryPy = Join-Path $recoveryRoot '.venv/Scripts/python.exe'
+$desiredPins = @{}
+foreach ($match in [regex]::Matches((Get-Content $path -Raw), "(?m)^\s*(crapper|dryer|mutator)\s*=\s*'([0-9a-f]{40})'")) {
+    $desiredPins[$match.Groups[1].Value] = $match.Groups[2].Value
+}
+if ($desiredPins.Count -ne 3) { throw 'expected three installer pins' }
+$recoverySkillCount = @(Get-ChildItem (Join-Path $PSScriptRoot '../skills') -Directory).Count
+$expectedGate = (Get-FileHash (Join-Path $PSScriptRoot '../bin/ub-gate.py')).Hash
+
+function global:git {
+    if ($args[0] -ne '-C') { throw "unexpected clone/native operation: $args" }
+    $name = Split-Path $args[1] -Leaf
+    switch ($args[2]) {
+        'fetch' { if ($global:RecoveryFetchFails) { $global:LASTEXITCODE = 7; return } }
+        'checkout' { $global:RecoveryHeads[$name] = $args[-1] }
+        'reset' { $global:RecoveryHeads[$name] = $args[-1] }
+        'apply' { }
+        default { throw "unexpected git operation: $args" }
+    }
+    $global:LASTEXITCODE = 0
+}
+function global:python { throw 'unexpected real venv creation in recovery fixture' }
+function global:cmd { $global:RecoveryLinks++; $global:LASTEXITCODE = 0 }
+function global:InstallerRecoveryPip {
+    $global:RecoveryPipCalls++
+    if ($global:RecoveryPipCalls -eq $global:RecoveryPipFailAt) {
+        Write-Output 'simulated pip/network failure'
+        $global:LASTEXITCODE = 7
+        return
+    }
+    if ($args -contains '-e') {
+        $name = Split-Path $args[-1] -Leaf
+        $global:RecoveryPackages[$name] = $global:RecoveryHeads[$name]
+    }
+    $global:LASTEXITCODE = 0
+}
+function Invoke-RecoveryAttempt {
+    $global:RecoveryPipCalls = 0
+    $global:RecoveryLinks = 0
+    $script:recoveryFailed = $false
+    $messages = @(& {
+        try { & $path -Root $recoveryRoot -Skills $recoverySkills }
+        catch {
+            if ($_.Exception.Message -notmatch 'exit 7') { throw }
+            $script:recoveryFailed = $true
+        }
+    } 6>&1)
+    [pscustomobject]@{ Failed = $script:recoveryFailed; Text = ($messages -join "`n") }
+}
+try {
+    New-Item -ItemType Directory -Force (Split-Path $recoveryPy), $recoverySkills | Out-Null
+    Set-Content $recoveryPy 'fake executable, resolved only through the alias below'
+    Set-Alias -Scope Global -Name $recoveryPy -Value InstallerRecoveryPip
+    Set-Content (Join-Path $recoveryRoot 'keep.txt') 'owned-root sentinel'
+    foreach ($name in $desiredPins.Keys) {
+        New-Item -ItemType Directory -Force (Join-Path $recoveryRoot "vendor/$name/.git") | Out-Null
+    }
+    foreach ($failure in @('none', 'fetch', 'pip1', 'pip2', 'pip3', 'pip4')) {
+        # Synthetic older revision/package markers; not real historical upstream commits.
+        $global:RecoveryHeads = @{}
+        $global:RecoveryPackages = @{}
+        foreach ($name in $desiredPins.Keys) {
+            $global:RecoveryHeads[$name] = ('0' * 40)
+            $global:RecoveryPackages[$name] = ('0' * 40)
+        }
+        Set-Content (Join-Path $recoveryRoot 'ub-gate.py') 'prior installed gate'
+        $oldGate = (Get-FileHash (Join-Path $recoveryRoot 'ub-gate.py')).Hash
+        $global:RecoveryFetchFails = $failure -eq 'fetch'
+        $global:RecoveryPipFailAt = if ($failure -like 'pip*') { [int]$failure.Substring(3) } else { 0 }
+        $result = Invoke-RecoveryAttempt
+        if ($failure -ne 'none') {
+            if (-not $result.Failed -or $result.Text -match '(?m)^(venv|gate|done\.)' -or $global:RecoveryLinks) {
+                throw "failure $failure reached publication/success"
+            }
+            if ((Get-FileHash (Join-Path $recoveryRoot 'ub-gate.py')).Hash -ne $oldGate) {
+                throw "failure $failure replaced the old gate"
+            }
+            if ($failure -eq 'fetch' -and $global:RecoveryPipCalls) { throw 'fetch failure reached pip' }
+            if ($failure -like 'pip*' -and $global:RecoveryPipCalls -ne $global:RecoveryPipFailAt) {
+                throw "pip continued after $failure"
+            }
+            if ($failure -in @('pip3', 'pip4') -and $global:RecoveryPackages['crapper'] -ne $desiredPins['crapper']) {
+                throw 'fixture did not model a partial editable-package update'
+            }
+            $global:RecoveryFetchFails = $false
+            $global:RecoveryPipFailAt = 0
+            $result = Invoke-RecoveryAttempt
+        }
+        if ($result.Failed -or $result.Text -notmatch '(?m)^done\.' -or $global:RecoveryPipCalls -ne 4 -or
+            $global:RecoveryLinks -ne $recoverySkillCount) { throw "retry/update $failure did not complete" }
+        foreach ($name in $desiredPins.Keys) {
+            if ($global:RecoveryHeads[$name] -ne $desiredPins[$name] -or
+                $global:RecoveryPackages[$name] -ne $desiredPins[$name]) { throw "stale pin/package $name" }
+        }
+        if ((Get-FileHash (Join-Path $recoveryRoot 'ub-gate.py')).Hash -ne $expectedGate) { throw 'gate copy is stale' }
+        if ((Get-Content (Join-Path $recoveryRoot 'keep.txt')) -ne 'owned-root sentinel') { throw 'root sentinel changed' }
+        Write-Host "PASS simulated pin update/retry after $failure"
+    }
+} finally {
+    Remove-Item -LiteralPath "Alias:$recoveryPy" -ErrorAction SilentlyContinue
+    Remove-Item Function:\git, Function:\python, Function:\cmd, Function:\InstallerRecoveryPip -ErrorAction SilentlyContinue
+    Remove-Variable RecoveryHeads, RecoveryPackages, RecoveryFetchFails, RecoveryPipFailAt, RecoveryPipCalls, RecoveryLinks -Scope Global -ErrorAction SilentlyContinue
+    if (Test-Path $recoveryTemp) { Remove-Item $recoveryTemp -Recurse -Force }
 }
