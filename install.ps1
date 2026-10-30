@@ -69,6 +69,10 @@ foreach ($repo in $repos) {
 }
 Write-Host "venv     $venv"
 
+# The skills call <Root>\ub-gate.py, so a stale copy there would keep an old verdict alive.
+Copy-Item (Join-Path $here 'bin\ub-gate.py') (Join-Path $Root 'ub-gate.py') -Force
+Write-Host "gate     $(Join-Path $Root 'ub-gate.py')"
+
 foreach ($skill in Get-ChildItem (Join-Path $here 'skills') -Directory) {
     $link = Join-Path $Skills $skill.Name
     $wasLink = $false
