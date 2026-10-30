@@ -28,16 +28,50 @@ def run(cmd: list[str]) -> tuple[int, str]:
     return out.returncode, out.stdout + out.stderr
 
 
+def judge_crapper(code: int, _text: str, threshold: float) -> tuple[bool, str]:
+    if code == 2:
+        return False, f"CRAP over {threshold}"
+    if code != 0:
+        return False, f"tool error (exit {code})"
+    return True, "every function under the CRAP threshold"
+
+
+def judge_dryer(code: int, text: str, threshold: float) -> tuple[bool, str]:
+    if code != 0:
+        return False, f"tool error (exit {code})"
+    hits = [line for line in text.splitlines() if line.startswith("DUPLICATE")]
+    if hits:
+        return False, f"{len(hits)} duplicate pair(s) at or above {threshold}"
+    return True, "no structural duplicates above the threshold"
+
+
+def judge_mutator(code: int, text: str) -> tuple[bool, str]:
+    totals = None
+    for line in reversed(text.splitlines()):
+        found = TOTALS.search(line)
+        if found:
+            totals = tuple(int(part) for part in found.groups()[:4])
+            break
+    _killed, survived, _uncovered, sites = totals or (0, 0, 0, 0)
+    if code == 2:
+        return False, "baseline tests failed"
+    if code not in (0, 3):
+        return False, f"tool error (exit {code})"
+    if sites == 0:
+        # Exit 0 with no sites means no coverage reached the mutants: nothing was checked.
+        return False, "0 mutation sites - nothing was checked, not a pass"
+    if code == 3 or survived:
+        return False, f"{survived} of {sites} site(s) survived"
+    return True, f"all {sites} site(s) killed"
+
+
 def crapper(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str, str]:
     cmd = [PY, "-m", "crapper", "--threshold", str(threshold), *paths]
     if changed:
         cmd.append("--changed")
     code, text = run(cmd)
-    if code == 2:
-        return "crapper", False, f"CRAP over {threshold}", text
-    if code != 0:
-        return "crapper", False, f"tool error (exit {code})", text
-    return "crapper", True, "every function under the CRAP threshold", ""
+    ok, note = judge_crapper(code, text, threshold)
+    return "crapper", ok, note, text
 
 
 def dryer(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str, str]:
@@ -45,12 +79,8 @@ def dryer(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool,
     if changed:
         cmd.append("--changed")
     code, text = run(cmd)
-    if code != 0:
-        return "dryer", False, f"tool error (exit {code})", text
-    hits = [line for line in text.splitlines() if line.startswith("DUPLICATE")]
-    if hits:
-        return "dryer", False, f"{len(hits)} duplicate pair(s) at or above {threshold}", "\n".join(hits)
-    return "dryer", True, "no structural duplicates above the threshold", ""
+    ok, note = judge_dryer(code, text, threshold)
+    return "dryer", ok, note, text
 
 
 def mutator(paths: list[str], changed: bool) -> tuple[str, bool, str, str]:
@@ -58,23 +88,8 @@ def mutator(paths: list[str], changed: bool) -> tuple[str, bool, str, str]:
     if changed:
         cmd.append("--changed")
     code, text = run(cmd)
-    totals = None
-    for line in reversed(text.splitlines()):
-        found = TOTALS.search(line)
-        if found:
-            totals = tuple(int(part) for part in found.groups()[:4])
-            break
-    killed, survived, _uncovered, sites = totals or (0, 0, 0, 0)
-    if code == 2:
-        return "mutator", False, "baseline tests failed", text
-    if code not in (0, 3):
-        return "mutator", False, f"tool error (exit {code})", text
-    if sites == 0:
-        # Exit 0 with no sites means no coverage reached the mutants: nothing was checked.
-        return "mutator", False, "0 mutation sites - nothing was checked, not a pass", text
-    if code == 3 or survived:
-        return "mutator", False, f"{survived} of {sites} site(s) survived", text
-    return "mutator", True, f"all {sites} site(s) killed", ""
+    ok, note = judge_mutator(code, text)
+    return "mutator", ok, note, text
 
 
 def main(argv: list[str]) -> int:
