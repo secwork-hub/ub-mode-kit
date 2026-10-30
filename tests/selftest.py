@@ -94,6 +94,31 @@ CASES = [
 ]
 
 
+# Synthetic trust-boundary regressions, not recorded upstream output.
+# The last standalone Total row is authoritative even when it cannot be parsed.
+for label, code, text, want in [
+    ("clean then malformed Total fails closed", 0, MUTATOR_CLEAN + "Total malformed\n",
+     (False, "0 of 0 site(s) executed - nothing was checked, not a pass")),
+    ("malformed then clean Total accepts final row", 0, "Total malformed\n" + MUTATOR_CLEAN,
+     (True, "all 2 site(s) killed")),
+    ("last valid Total with survivors wins", 0, MUTATOR_CLEAN + MUTATOR_SURVIVED,
+     (False, "1 of 2 site(s) survived")),
+    ("last valid clean Total wins", 0, MUTATOR_SURVIVED + MUTATOR_CLEAN,
+     (True, "all 2 site(s) killed")),
+    ("truncated final Total fails closed", 0, MUTATOR_CLEAN + "Total\n",
+     (False, "0 of 0 site(s) executed - nothing was checked, not a pass")),
+    ("indented malformed final Total fails closed", 0, MUTATOR_CLEAN + " \tTotal \tmalformed\n",
+     (False, "0 of 0 site(s) executed - nothing was checked, not a pass")),
+    ("Total prefix lookalikes are ordinary text", 0, MUTATOR_CLEAN + "Totals malformed\nTotalCount malformed\n",
+     (True, "all 2 site(s) killed")),
+    ("embedded Total is ordinary text", 0, MUTATOR_CLEAN + "diagnostic mentions Total malformed\n",
+     (True, "all 2 site(s) killed")),
+    ("tool error overrides malformed final Total", 1, MUTATOR_CLEAN + "Total malformed\n",
+     (False, "tool error (exit 1)")),
+]:
+    CASES.append((f"mutator {label}", gate.judge_mutator(code, text), want))
+
+
 def argument_result(argv: list[str]) -> tuple[int, int]:
     # No external tools: pin validation before either stage can run.
     with patch.object(gate, "threshold_stage", return_value=("stub", True, "stub", "")) as stage, \

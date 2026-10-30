@@ -49,13 +49,13 @@ def judge_dryer(code: int, text: str, threshold: float) -> tuple[bool, str]:
 
 
 def judge_mutator(code: int, text: str) -> tuple[bool, str]:
-    totals = None
-    for line in reversed(text.splitlines()):
-        found = TOTALS.search(line)
-        if found:
-            totals = tuple(int(part) for part in found.groups()[:4])
-            break
-    killed, survived, uncovered, sites = totals or (0, 0, 0, 0)
+    # Select before parsing: a malformed final Total must not expose an older clean row.
+    summary = next((line for line in reversed(text.splitlines())
+                    if re.match(r"^\s*Total(?:\s|$)", line)), "")
+    found = TOTALS.search(summary)
+    killed, survived, uncovered, sites = (
+        tuple(int(part) for part in found.groups()[:4]) if found else (0, 0, 0, 0)
+    )
     if code == 2:
         return False, "baseline tests failed"
     if code not in (0, 3):
