@@ -24,17 +24,24 @@ $repos = @('crapper', 'dryer', 'mutator')
 
 New-Item -ItemType Directory -Force $vendor, $Skills | Out-Null
 
+# Pinned upstream commits. A gate that silently follows upstream cannot be reproduced and
+# cannot be trusted: bump a pin on purpose, run tests/e2e.py, then commit the new table.
+$pins = [ordered]@{
+    crapper = '6fd92c4c9bcc56efb64a2f8743d5a2993bcfd42d'
+    dryer   = '66ff6d21a42c04afcad89c78a80066176d1294b0'
+    mutator = 'a5a0cb803b66e0cdb8bf471b3b08af701d424a41'
+}
+
 foreach ($repo in $repos) {
     $dir = Join-Path $vendor $repo
-    if (Test-Path (Join-Path $dir '.git')) {
-        git -C $dir fetch --quiet origin
-        git -C $dir reset --hard --quiet origin/HEAD
-        Write-Host "updated  $repo"
-    }
-    else {
-        git clone --quiet --depth 1 "https://github.com/unclebob/$repo.git" $dir
+    if (-not (Test-Path (Join-Path $dir '.git'))) {
+        git clone --quiet "https://github.com/unclebob/$repo.git" $dir
         Write-Host "cloned   $repo"
     }
+    git -C $dir fetch --quiet origin
+    git -C $dir checkout --quiet --force $pins[$repo]
+    git -C $dir reset --hard --quiet $pins[$repo]
+    Write-Host "pinned   $repo @ $($pins[$repo].Substring(0, 7))"
 }
 
 foreach ($patch in Get-ChildItem (Join-Path $here 'patches') -Filter *.patch | Sort-Object Name) {

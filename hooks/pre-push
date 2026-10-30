@@ -1,0 +1,16 @@
+#!/bin/sh
+# ub-mode-kit pre-push gate.
+#
+# The verdict logic in bin/ub-gate.py has a self-test, so it runs before anything leaves this
+# repository: a gate whose own logic silently rots is worse than no gate. Fast (no crapper,
+# no network), so it never becomes the reason to push with --no-verify.
+#
+# Install: cp hooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+PY=python
+command -v "$PY" >/dev/null 2>&1 || PY=py
+command -v "$PY" >/dev/null 2>&1 || { echo "pre-push: no python on PATH, skipping the gate"; exit 0; }
+
+exec "$PY" tests/selftest.py
