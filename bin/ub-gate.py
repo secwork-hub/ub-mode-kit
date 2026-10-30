@@ -1,12 +1,12 @@
 """ub-gate — one exit code over Uncle Bob's crapper / dryer / mutator.
 
-Upstream ships three separate CLIs with three different exit conventions and
-no combined gate, so this wrapper is the part that makes the promise "0 clean,
-2 red" true. It runs the tools from the venv they are installed in and judges
-only their output.
+Upstream ships three separate CLIs with three different exit conventions and no
+combined gate, so this wrapper is the part that makes the promise "0 clean, 2
+red" true. Tool output is echoed only when a step fails: a green run is three
+lines, and reading a giant report to learn "nothing is wrong" is what makes
+agents stop running the gate.
 
-    python D:\\Tools\\ub-mode\\ub-gate.py <path ...> [--changed] [--mutator]
-                                       [--crap 10] [--dry 0.82]
+    python ub-gate.py <path ...> [--changed] [--mutator] [--crap 10] [--dry 0.82]
 
 Exit: 0 every step passed, 2 at least one step failed, 1 usage/environment.
 """
@@ -14,58 +14,67 @@ Exit: 0 every step passed, 2 at least one step failed, 1 usage/environment.
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 
 PY = sys.executable
+# mutator's totals row (last one printed): killed, survived, uncovered, sites, score
+TOTALS = re.compile(r"(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+%|-)")
 
 
-def shell(cmd: list[str]) -> int:
-    print("+ " + " ".join(cmd), flush=True)
-    return subprocess.call(cmd)
+def run(cmd: list[str]) -> tuple[int, str]:
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    return out.returncode, out.stdout + out.stderr
 
 
-def crapper(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str]:
+def crapper(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str, str]:
     cmd = [PY, "-m", "crapper", "--threshold", str(threshold), *paths]
     if changed:
         cmd.append("--changed")
-    code = shell(cmd)
-    # 2 means "threshold exceeded"; anything else non-zero is an environment error.
+    code, text = run(cmd)
     if code == 2:
-        return "crapper", False, f"CRAP over {threshold}"
+        return "crapper", False, f"CRAP over {threshold}", text
     if code != 0:
-        return "crapper", False, f"tool error (exit {code})"
-    return "crapper", True, "every function under the CRAP threshold"
+        return "crapper", False, f"tool error (exit {code})", text
+    return "crapper", True, "every function under the CRAP threshold", ""
 
 
-def dryer(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str]:
+def dryer(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str, str]:
     cmd = [PY, "-m", "dryer", "--threshold", str(threshold), *paths]
     if changed:
         cmd.append("--changed")
-    print("+ " + " ".join(cmd), flush=True)
-    out = subprocess.run(cmd, capture_output=True, text=True)
-    sys.stdout.write(out.stdout)
-    sys.stderr.write(out.stderr)
-    if out.returncode != 0:
-        return "dryer", False, f"tool error (exit {out.returncode})"
-    hits = [line for line in out.stdout.splitlines() if line.startswith("DUPLICATE")]
+    code, text = run(cmd)
+    if code != 0:
+        return "dryer", False, f"tool error (exit {code})", text
+    hits = [line for line in text.splitlines() if line.startswith("DUPLICATE")]
     if hits:
-        return "dryer", False, f"{len(hits)} duplicate pair(s) at or above {threshold}"
-    return "dryer", True, "no structural duplicates above the threshold"
+        return "dryer", False, f"{len(hits)} duplicate pair(s) at or above {threshold}", "\n".join(hits)
+    return "dryer", True, "no structural duplicates above the threshold", ""
 
 
-def mutator(paths: list[str], changed: bool) -> tuple[str, bool, str]:
+def mutator(paths: list[str], changed: bool) -> tuple[str, bool, str, str]:
     cmd = [PY, "-m", "mutator", *paths]
     if changed:
         cmd.append("--changed")
-    code = shell(cmd)
-    if code == 0:
-        return "mutator", True, "every executed mutant was killed"
-    if code == 3:
-        return "mutator", False, "mutants survived"
+    code, text = run(cmd)
+    totals = None
+    for line in reversed(text.splitlines()):
+        found = TOTALS.search(line)
+        if found:
+            totals = tuple(int(part) for part in found.groups()[:4])
+            break
+    killed, survived, _uncovered, sites = totals or (0, 0, 0, 0)
     if code == 2:
-        return "mutator", False, "baseline tests failed"
-    return "mutator", False, f"tool error (exit {code})"
+        return "mutator", False, "baseline tests failed", text
+    if code not in (0, 3):
+        return "mutator", False, f"tool error (exit {code})", text
+    if sites == 0:
+        # Exit 0 with no sites means no coverage reached the mutants: nothing was checked.
+        return "mutator", False, "0 mutation sites - nothing was checked, not a pass", text
+    if code == 3 or survived:
+        return "mutator", False, f"{survived} of {sites} site(s) survived", text
+    return "mutator", True, f"all {sites} site(s) killed", ""
 
 
 def main(argv: list[str]) -> int:
@@ -82,13 +91,14 @@ def main(argv: list[str]) -> int:
     if args.mutator:
         steps.append(mutator(paths, args.changed))
 
+    failed = [step for step in steps if not step[1]]
     print("\nub-gate")
     print("=" * 7)
-    failed = 0
-    for name, ok, note in steps:
-        failed += 0 if ok else 1
+    for name, ok, note, _ in steps:
         print(f"{'PASS' if ok else 'FAIL'}  {name:<8} {note}")
-    print(f"\n{'clean' if not failed else f'{failed} failing step(s)'}")
+    for name, _ok, note, text in failed:
+        print(f"\n{name}: {note}\n{text.rstrip()}")
+    print(f"\n{'clean' if not failed else f'{len(failed)} failing step(s)'}")
     return 0 if not failed else 2
 
 
