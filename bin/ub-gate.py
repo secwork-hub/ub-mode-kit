@@ -8,7 +8,8 @@ agents stop running the gate.
 
     python ub-gate.py <path ...> [--changed] [--mutator] [--crap 10] [--dry 0.82]
 
-Exit: 0 every step passed, 2 at least one step failed, 1 usage/environment.
+Exit: 0 every step passed; 2 a step failed (including tool errors) or invalid arguments.
+Unhandled runtime errors may terminate with 1; there is no separate environment-error contract.
 """
 
 from __future__ import annotations
