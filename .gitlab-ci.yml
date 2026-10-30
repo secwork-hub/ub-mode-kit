@@ -1,0 +1,49 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - when: never
+
+default:
+  image: python:3.13-slim@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb
+
+selftest:
+  script:
+    - python tests/selftest.py
+
+installer-selftest:
+  image:
+    name: mcr.microsoft.com/powershell:7.5-ubuntu-24.04@sha256:042240d57ec9e47e511033b92625a8d95875ee5860af3015992c248b58a8be81
+    entrypoint: [""]
+  script:
+    - pwsh -NoProfile -File tests/installer-selftest.ps1
+
+live-e2e:
+  when: manual
+  allow_failure: true
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends git
+    - |
+      python - <<'PY'
+      from pathlib import Path
+      import re
+      import subprocess
+      import sys
+
+      installer = Path("install.ps1").read_text()
+      for name in ("crapper", "dryer", "mutator"):
+          pin = re.search(rf"^\s*{name}\s*=\s*'([0-9a-f]{{40}})'", installer, re.M).group(1)
+          target = Path(".ci-tools") / name
+          subprocess.run(["git", "clone", "--quiet", f"https://github.com/unclebob/{name}.git", str(target)], check=True)
+          subprocess.run(["git", "-C", str(target), "checkout", "--quiet", pin], check=True)
+          print(f"{name} @ {pin}", flush=True)
+      for name in ("crapper", "mutator"):
+          for patch in sorted(Path("patches").glob(f"*-{name}-*.patch")):
+              target = Path(".ci-tools") / name
+              subprocess.run(["git", "-C", str(target), "apply", "--check", str(patch.resolve())], check=True)
+              subprocess.run(["git", "-C", str(target), "apply", str(patch.resolve())], check=True)
+      subprocess.run([sys.executable, "-m", "pip", "install", "-e", ".ci-tools/crapper", "-e", ".ci-tools/dryer", "-e", ".ci-tools/mutator", "pytest", "coverage"], check=True)
+      PY
+    - python -m venv --system-site-packages fixtures/green/.venv
+    - python tests/e2e.py

@@ -130,6 +130,26 @@ selftest — «итоговая строка не разобралась»: он
 | `dryer --threshold 0.82` | отчёт всегда | неизвестный `--format` | 1 — ошибка аргументов |
 | `mutator <файл>` | все мутанты убиты | упал baseline | 3 — выжили мутанты |
 
+### GitLab CI
+
+`.gitlab-ci.yml` задаёт проверки для каждого MR и push в default branch;
+push в другую ветку не создаёт дублирующий branch pipeline.
+Для ручной проверки ветки доступен **Run pipeline** (`web`).
+
+- `selftest`: `python tests/selftest.py`, только stdlib, без установки инструментов.
+- `installer-selftest`: PowerShell в Linux-контейнере; ошибка любого автоматического
+  теста валит pipeline. Нужен runner, поддерживающий эти container images.
+  Это проверка guard/failure paths, **не Windows install/smoke**.
+- `live-e2e`: отдельный необязательный **manual** job. Скачивает инструменты по точным
+  SHA из `install.ps1`, применяет существующие патчи и запускает fixture CLI e2e
+  (включая green mutator). Установщик Windows не исполняется.
+
+`live-e2e` имеет `allow_failure: true`: не блокирует обычный pipeline даже при ошибке;
+результат нужно читать в самом job. Пропущенный manual job — не e2e PASS.
+Images закреплены digest; зависимости инструментов и pytest/coverage из PyPI
+не залочены, как и в существующем e2e. Публичные образы/пакеты требуют сети,
+но CI secrets не нужны. Фактический успех подтверждается только запущенным pipeline.
+
 ## Скилы
 
 | Скил | Когда |
