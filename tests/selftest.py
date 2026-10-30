@@ -80,6 +80,11 @@ CASES = [
         gate.judge_mutator(0, MUTATOR_WITH_HOLE),
         (True, "1 of 2 site(s) killed, 1 uncovered"),
     ),
+    (
+        "mutator missing Total row fails closed",
+        gate.judge_mutator(0, MUTATOR_CLEAN.split("Total", 1)[0]),
+        (False, "0 of 0 site(s) executed - nothing was checked, not a pass"),
+    ),
     ("mutator baseline failed", gate.judge_mutator(2, MUTATOR_CLEAN), (False, "baseline tests failed")),
 ]
 
