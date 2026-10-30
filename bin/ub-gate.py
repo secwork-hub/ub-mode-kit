@@ -15,6 +15,7 @@ Unhandled runtime errors may terminate with 1; there is no separate environment-
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import math
 import re
 import subprocess
@@ -70,22 +71,16 @@ def judge_mutator(code: int, text: str) -> tuple[bool, str]:
     return True, f"all {sites} site(s) killed"
 
 
-def crapper(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str, str]:
-    cmd = [PY, "-m", "crapper", "--threshold", str(threshold), *paths]
+def threshold_stage(
+    name: str, paths: list[str], threshold: float, changed: bool,
+    judge: Callable[[int, str, float], tuple[bool, str]],
+) -> tuple[str, bool, str, str]:
+    cmd = [PY, "-m", name, "--threshold", str(threshold), *paths]
     if changed:
         cmd.append("--changed")
     code, text = run(cmd)
-    ok, note = judge_crapper(code, text, threshold)
-    return "crapper", ok, note, text
-
-
-def dryer(paths: list[str], threshold: float, changed: bool) -> tuple[str, bool, str, str]:
-    cmd = [PY, "-m", "dryer", "--threshold", str(threshold), *paths]
-    if changed:
-        cmd.append("--changed")
-    code, text = run(cmd)
-    ok, note = judge_dryer(code, text, threshold)
-    return "dryer", ok, note, text
+    ok, note = judge(code, text, threshold)
+    return name, ok, note, text
 
 
 def mutator(paths: list[str], changed: bool) -> tuple[str, bool, str, str]:
@@ -121,7 +116,10 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     paths = args.paths or ["."]
-    steps = [crapper(paths, args.crap, args.changed), dryer(paths, args.dry, args.changed)]
+    steps = [
+        threshold_stage("crapper", paths, args.crap, args.changed, judge_crapper),
+        threshold_stage("dryer", paths, args.dry, args.changed, judge_dryer),
+    ]
     if args.mutator:
         steps.append(mutator(paths, args.changed))
 
