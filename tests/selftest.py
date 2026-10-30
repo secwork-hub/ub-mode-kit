@@ -11,9 +11,12 @@ Exit 0 all cases pass, 1 at least one failed.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import pathlib
 import sys
+from unittest.mock import patch
 
 GATE = pathlib.Path(__file__).resolve().parents[1] / "bin" / "ub-gate.py"
 _spec = importlib.util.spec_from_file_location("ub_gate", GATE)
@@ -87,6 +90,26 @@ CASES = [
     ),
     ("mutator baseline failed", gate.judge_mutator(2, MUTATOR_CLEAN), (False, "baseline tests failed")),
 ]
+
+
+def argument_result(argv: list[str]) -> tuple[int, int]:
+    # No external tools: pin validation before either stage can run.
+    with patch.object(gate, "crapper", return_value=("crapper", True, "stub", "")) as crap, \
+         patch.object(gate, "dryer", return_value=("dryer", True, "stub", "")) as dry, \
+         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            code = gate.main(argv)
+        except SystemExit as exc:
+            code = exc.code
+        return code, crap.call_count + dry.call_count
+
+
+for option, values in [("--crap", ["nan", "inf", "-inf", "-1"]),
+                       ("--dry", ["nan", "inf", "-inf", "-0.1", "1.01"])]:
+    for value in values:
+        CASES.append((f"reject {option}={value} before tools", argument_result([f"{option}={value}"]), (2, 0)))
+for argv in [[], ["--crap=0", "--dry=0"], ["--crap=15", "--dry=1"]]:
+    CASES.append((f"valid thresholds {argv}", argument_result(argv), (0, 2)))
 
 
 def main() -> int:

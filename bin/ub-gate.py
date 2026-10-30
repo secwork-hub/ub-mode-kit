@@ -15,6 +15,7 @@ Unhandled runtime errors may terminate with 1; there is no separate environment-
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import subprocess
 import sys
@@ -96,11 +97,25 @@ def mutator(paths: list[str], changed: bool) -> tuple[str, bool, str, str]:
     return "mutator", ok, note, text
 
 
+def threshold(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("must be finite and >= 0")
+    return number
+
+
+def similarity(value: str) -> float:
+    number = threshold(value)
+    if number > 1:
+        raise argparse.ArgumentTypeError("must be between 0 and 1")
+    return number
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", default=["."])
-    parser.add_argument("--crap", type=float, default=10.0)
-    parser.add_argument("--dry", type=float, default=0.82)
+    parser.add_argument("--crap", type=threshold, default=10.0)
+    parser.add_argument("--dry", type=similarity, default=0.82)
     parser.add_argument("--changed", action="store_true", help="only git additions and edits")
     parser.add_argument("--mutator", action="store_true", help="also run mutation testing (slow)")
     args = parser.parse_args(argv)
