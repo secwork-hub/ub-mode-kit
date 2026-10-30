@@ -18,6 +18,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# PowerShell's ErrorActionPreference does not reliably stop on native exit codes.
+# Keep the check shared so every git/python/cmd call has the same failure boundary.
+function Invoke-CheckedNative {
+    param([string]$Command, [string[]]$Arguments)
+    & $Command @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Command failed (exit $LASTEXITCODE): $($Arguments -join ' ')"
+    }
+}
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $vendor = Join-Path $Root 'vendor'
 $repos = @('crapper', 'dryer', 'mutator')
@@ -35,12 +45,12 @@ $pins = [ordered]@{
 foreach ($repo in $repos) {
     $dir = Join-Path $vendor $repo
     if (-not (Test-Path (Join-Path $dir '.git'))) {
-        git clone --quiet "https://github.com/unclebob/$repo.git" $dir
+        Invoke-CheckedNative git @('clone', '--quiet', "https://github.com/unclebob/$repo.git", $dir)
         Write-Host "cloned   $repo"
     }
-    git -C $dir fetch --quiet origin
-    git -C $dir checkout --quiet --force $pins[$repo]
-    git -C $dir reset --hard --quiet $pins[$repo]
+    Invoke-CheckedNative git @('-C', $dir, 'fetch', '--quiet', 'origin')
+    Invoke-CheckedNative git @('-C', $dir, 'checkout', '--quiet', '--force', $pins[$repo])
+    Invoke-CheckedNative git @('-C', $dir, 'reset', '--hard', '--quiet', $pins[$repo])
     Write-Host "pinned   $repo @ $($pins[$repo].Substring(0, 7))"
 }
 
@@ -48,24 +58,20 @@ foreach ($patch in Get-ChildItem (Join-Path $here 'patches') -Filter *.patch | S
     $repo = if ($patch.Name -match 'crapper') { 'crapper' } elseif ($patch.Name -match 'mutator') { 'mutator' } else { $null }
     if (-not $repo) { Write-Warning "no target for $($patch.Name)"; continue }
     $dir = Join-Path $vendor $repo
-    # The clone was just reset to origin/HEAD above, so the patch must always fit cleanly.
-    git -C $dir apply --check $patch.FullName 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw "patch $($patch.Name) does not fit $repo - upstream changed, fix the patch first"
-    }
-    git -C $dir apply $patch.FullName
+    # Each clone was reset to its pin above; keep git's diagnostics if the patch fails.
+    Invoke-CheckedNative git @('-C', $dir, 'apply', '--check', $patch.FullName)
+    Invoke-CheckedNative git @('-C', $dir, 'apply', $patch.FullName)
     Write-Host "patched  $repo <- $($patch.Name)"
 }
 
 $venv = Join-Path $Root '.venv'
 if (-not (Test-Path (Join-Path $venv 'Scripts\python.exe'))) {
-    python -m venv $venv
+    Invoke-CheckedNative python @('-m', 'venv', $venv)
 }
 $py = Join-Path $venv 'Scripts\python.exe'
-& $py -m pip install --quiet --upgrade pip
+Invoke-CheckedNative $py @('-m', 'pip', 'install', '--quiet', '--upgrade', 'pip')
 foreach ($repo in $repos) {
-    & $py -m pip install --quiet -e (Join-Path $vendor $repo)
-    if ($LASTEXITCODE -ne 0) { throw "pip install failed for $repo" }
+    Invoke-CheckedNative $py @('-m', 'pip', 'install', '--quiet', '-e', (Join-Path $vendor $repo))
 }
 Write-Host "venv     $venv"
 
@@ -81,7 +87,7 @@ foreach ($skill in Get-ChildItem (Join-Path $here 'skills') -Directory) {
         if ($item.LinkType -eq 'Junction') { (Get-Item $link).Delete(); $wasLink = $true }
         else { Write-Warning "$link exists and is not a junction - left alone"; continue }
     }
-    cmd /c mklink /J "$link" "$($skill.FullName)" | Out-Null
+    Invoke-CheckedNative cmd @('/c', 'mklink', '/J', $link, $skill.FullName) | Out-Null
     if ($wasLink) { Write-Host "relinked $($skill.Name)" } else { Write-Host "linked   $($skill.Name)" }
 }
 
