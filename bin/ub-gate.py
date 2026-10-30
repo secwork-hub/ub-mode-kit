@@ -20,7 +20,7 @@ import sys
 
 PY = sys.executable
 # mutator's totals row (last one printed): killed, survived, uncovered, sites, score
-TOTALS = re.compile(r"(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+%|-)")
+TOTALS = re.compile(r"^\s*Total\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+%|-)\s*$")
 
 
 def run(cmd: list[str]) -> tuple[int, str]:
