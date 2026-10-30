@@ -41,16 +41,13 @@ foreach ($patch in Get-ChildItem (Join-Path $here 'patches') -Filter *.patch | S
     $repo = if ($patch.Name -match 'crapper') { 'crapper' } elseif ($patch.Name -match 'mutator') { 'mutator' } else { $null }
     if (-not $repo) { Write-Warning "no target for $($patch.Name)"; continue }
     $dir = Join-Path $vendor $repo
+    # The clone was just reset to origin/HEAD above, so the patch must always fit cleanly.
     git -C $dir apply --check $patch.FullName 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        git -C $dir apply $patch.FullName
-        Write-Host "patched  $repo <- $($patch.Name)"
+    if ($LASTEXITCODE -ne 0) {
+        throw "patch $($patch.Name) does not fit $repo - upstream changed, fix the patch first"
     }
-    else {
-        git -C $dir apply --reverse --check $patch.FullName 2>$null
-        if ($LASTEXITCODE -eq 0) { Write-Host "applied  $repo (already patched)" }
-        else { throw "patch $($patch.Name) does not fit $repo - upstream changed, fix the patch first" }
-    }
+    git -C $dir apply $patch.FullName
+    Write-Host "patched  $repo <- $($patch.Name)"
 }
 
 $venv = Join-Path $Root '.venv'
@@ -67,13 +64,14 @@ Write-Host "venv     $venv"
 
 foreach ($skill in Get-ChildItem (Join-Path $here 'skills') -Directory) {
     $link = Join-Path $Skills $skill.Name
+    $wasLink = $false
     if (Test-Path $link) {
         $item = Get-Item $link -Force
-        if ($item.LinkType -eq 'Junction') { (Get-Item $link).Delete(); Write-Host "relinked $($skill.Name)" }
+        if ($item.LinkType -eq 'Junction') { (Get-Item $link).Delete(); $wasLink = $true }
         else { Write-Warning "$link exists and is not a junction - left alone"; continue }
     }
     cmd /c mklink /J "$link" "$($skill.FullName)" | Out-Null
-    Write-Host "linked   $($skill.Name)"
+    if ($wasLink) { Write-Host "relinked $($skill.Name)" } else { Write-Host "linked   $($skill.Name)" }
 }
 
 Write-Host ''
