@@ -52,16 +52,19 @@ def judge_mutator(code: int, text: str) -> tuple[bool, str]:
         if found:
             totals = tuple(int(part) for part in found.groups()[:4])
             break
-    _killed, survived, _uncovered, sites = totals or (0, 0, 0, 0)
+    killed, survived, uncovered, sites = totals or (0, 0, 0, 0)
     if code == 2:
         return False, "baseline tests failed"
     if code not in (0, 3):
         return False, f"tool error (exit {code})"
-    if sites == 0:
-        # Exit 0 with no sites means no coverage reached the mutants: nothing was checked.
-        return False, "0 mutation sites - nothing was checked, not a pass"
+    if killed + survived == 0:
+        # Exit 0 with nothing executed means no coverage reached the mutants: nothing was checked.
+        return False, f"0 of {sites} site(s) executed - nothing was checked, not a pass"
     if code == 3 or survived:
         return False, f"{survived} of {sites} site(s) survived"
+    if uncovered:
+        # The hole is real, but it is a coverage hole: crapper has already scored it. Say so.
+        return True, f"{killed} of {sites} site(s) killed, {uncovered} uncovered"
     return True, f"all {sites} site(s) killed"
 
 

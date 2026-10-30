@@ -37,6 +37,16 @@ MUTATOR_VACUOUS = """\
 Total                    0         0          3      0      -
 """
 
+# Sites exist but tests never reach them: upstream exits 0, the gate must not call this clean.
+MUTATOR_NOTHING_EXECUTED = """\
+Total                    0         0          2      2      -
+"""
+
+# Partly checked: honest pass, but the note must not claim every site was killed.
+MUTATOR_WITH_HOLE = """\
+Total                    1         0          1      2  50.0%
+"""
+
 CASES = [
     ("crapper clean", gate.judge_crapper(0, "", 10.0), (True, "every function under the CRAP threshold")),
     ("crapper over threshold", gate.judge_crapper(2, "", 10.0), (False, "CRAP over 10.0")),
@@ -53,12 +63,22 @@ CASES = [
     (
         "mutator vacuous run is not a pass",
         gate.judge_mutator(0, MUTATOR_VACUOUS),
-        (False, "0 mutation sites - nothing was checked, not a pass"),
+        (False, "0 of 0 site(s) executed - nothing was checked, not a pass"),
     ),
     (
         "mutator unparsable summary fails closed",
         gate.judge_mutator(0, "something changed upstream\n"),
-        (False, "0 mutation sites - nothing was checked, not a pass"),
+        (False, "0 of 0 site(s) executed - nothing was checked, not a pass"),
+    ),
+    (
+        "mutator sites never executed is not a pass",
+        gate.judge_mutator(0, MUTATOR_NOTHING_EXECUTED),
+        (False, "0 of 2 site(s) executed - nothing was checked, not a pass"),
+    ),
+    (
+        "mutator partly covered passes with the hole named",
+        gate.judge_mutator(0, MUTATOR_WITH_HOLE),
+        (True, "1 of 2 site(s) killed, 1 uncovered"),
     ),
     ("mutator baseline failed", gate.judge_mutator(2, MUTATOR_CLEAN), (False, "baseline tests failed")),
 ]
