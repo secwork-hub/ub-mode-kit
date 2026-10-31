@@ -22,7 +22,7 @@ response_language: ru
 | Что | Путь |
 |---|---|
 | Инструменты (venv + editable install) | `$env:LOCALAPPDATA\ub-mode-kit\.venv` по умолчанию; `-Root` меняет путь |
-| Обёртка с единым вердиктом | `bin/ub-gate.py` в checkout ub-mode-kit |
+| Обёртка с единым вердиктом | `<Root>\ub-gate.py` (установщик копирует её туда; в самом checkout — `bin/ub-gate.py`) |
 | Клоны исходников | `<Root>/vendor/{crapper,dryer,mutator}` |
 | Результаты | `.metrics/crap.edn`, `.metrics/dry.edn`, `.metrics/mutate/*.edn` в текущем каталоге |
 
@@ -35,16 +35,16 @@ response_language: ru
 $py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
 
 # обычный гейт: CRAP < 10 и дубли < 0.82
-& $py .\bin\ub-gate.py .
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" .
 
 # только правки по git (для большого репозитория — иначе утонешь в унаследованном)
-& $py .\bin\ub-gate.py . --changed
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" . --changed
 
 # то же плюс мутации: медленно, зато показывает, какие тесты ничего не ловят
-& $py .\bin\ub-gate.py . --mutator
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" . --mutator
 
 # свои пороги
-& $py .\bin\ub-gate.py src --crap 15 --dry 0.9
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" src --crap 15 --dry 0.9
 ```
 
 Код возврата текущей обёртки: `0` — все ступени PASS, `2` — есть FAIL, включая ошибки

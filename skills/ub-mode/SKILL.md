@@ -91,9 +91,9 @@ argument-hint: "[work|full|strict]"
 
 ```powershell
 $py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py .\bin\ub-gate.py <путь>              # crapper + dryer
-& $py .\bin\ub-gate.py <путь> --mutator    # strict: добавить мутации
-& $py .\bin\ub-gate.py <путь> --changed    # только охватываемые git-правки
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь>              # crapper + dryer
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --mutator    # strict: добавить мутации
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --changed    # только охватываемые git-правки
 ```
 
 Не менять пороги, чтобы спрятать новый провал. Унаследованный долг отделять сравнением
