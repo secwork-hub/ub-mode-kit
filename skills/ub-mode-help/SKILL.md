@@ -41,10 +41,12 @@ stop ub-mode      выключить
 Запускать из корня checkout ub-mode-kit; при нестандартном `-Root` взять `$py` из вывода установщика.
 
 ```powershell
-$py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь>              # CRAP < 10, дубли < 0.82
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --mutator    # + мутации
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" . --changed         # только правки по git
+$root = "$env:LOCALAPPDATA\ub-mode-kit"   # при установке с -Root здесь ваш путь
+$py   = "$root\.venv\Scripts\python.exe"
+$gate = "$root\ub-gate.py"
+& $py $gate <путь>              # CRAP < 10, дубли < 0.82
+& $py $gate <путь> --mutator    # + мутации
+& $py $gate . --changed         # только правки по git
 ```
 
 `0` — все ступени PASS · `2` — FAIL (включая ошибки инструментов) или ошибка аргументов.

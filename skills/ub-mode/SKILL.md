@@ -90,10 +90,12 @@ argument-hint: "[work|full|strict]"
 `install.ps1`. Передавать путь к проверяемому проекту явно.
 
 ```powershell
-$py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь>              # crapper + dryer
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --mutator    # strict: добавить мутации
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --changed    # только охватываемые git-правки
+$root = "$env:LOCALAPPDATA\ub-mode-kit"   # при установке с -Root здесь ваш путь
+$py   = "$root\.venv\Scripts\python.exe"
+$gate = "$root\ub-gate.py"
+& $py $gate <путь>              # crapper + dryer
+& $py $gate <путь> --mutator    # strict: добавить мутации
+& $py $gate <путь> --changed    # только охватываемые git-правки
 ```
 
 Не менять пороги, чтобы спрятать новый провал. Унаследованный долг отделять сравнением
