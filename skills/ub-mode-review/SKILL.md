@@ -27,7 +27,7 @@ response_language: ru
 
 ```powershell
 $py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py .\bin\ub-gate.py <путь> --mutator
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --mutator
 ```
 
 Дальше — строго в этом порядке, потому что каждый следующий шаг дешевле делать на уже

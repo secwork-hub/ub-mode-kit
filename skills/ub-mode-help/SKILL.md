@@ -42,9 +42,9 @@ stop ub-mode      выключить
 
 ```powershell
 $py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py .\bin\ub-gate.py <путь>              # CRAP < 10, дубли < 0.82
-& $py .\bin\ub-gate.py <путь> --mutator    # + мутации
-& $py .\bin\ub-gate.py . --changed         # только правки по git
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь>              # CRAP < 10, дубли < 0.82
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --mutator    # + мутации
+& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" . --changed         # только правки по git
 ```
 
 `0` — все ступени PASS · `2` — FAIL (включая ошибки инструментов) или ошибка аргументов.
