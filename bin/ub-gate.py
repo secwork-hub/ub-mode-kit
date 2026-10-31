@@ -26,6 +26,10 @@ PY = sys.executable
 TOTALS = re.compile(r"^\s*Total\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+%|-)\s*$")
 # coverage.py's own warning when pytest collected no tests: every function would read 0%.
 CRAP_NO_COVERAGE = "No data was collected"
+# crapper keeps a usably-shaped report when pytest itself could not run (2 interrupted,
+# 3 internal error / no tests collected, 4 usage error, 5 nothing collected): every
+# function then reads 0% and CRAP explodes, but the number is about the test run.
+PYTEST_DID_NOT_RUN = re.compile(r"Python tests exited ([2-5]) in ")
 
 
 def run(cmd: list[str]) -> tuple[int, str]:
@@ -38,6 +42,12 @@ def judge_crapper(code: int, text: str, threshold: float) -> tuple[bool, str]:
         # pytest collected nothing, so every function scored 0% and CRAP exploded:
         # the verdict is about the test setup, not about the code.
         return False, "coverage was not collected (no pytest tests ran) - CRAP is not a code verdict here"
+    did_not_run = PYTEST_DID_NOT_RUN.search(text)
+    if code == 2 and did_not_run:
+        return False, (
+            f"python tests did not run (pytest exited {did_not_run.group(1)})"
+            " - CRAP is not a code verdict here"
+        )
     if code == 2:
         return False, f"CRAP over {threshold}"
     if code != 0:
