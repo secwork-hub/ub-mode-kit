@@ -60,6 +60,11 @@ CASES = [
         gate.judge_crapper(2, "CoverageWarning: No data was collected. (no-data-collected)\n", 10.0),
         (False, "coverage was not collected (no pytest tests ran) - CRAP is not a code verdict here"),
     ),
+    (
+        "crapper with a failed pytest run does not blame the code",
+        gate.judge_crapper(2, "Python tests exited 3 in C:\\proj. Coverage was still recorded.\n", 10.0),
+        (False, "python tests did not run (pytest exited 3) - CRAP is not a code verdict here"),
+    ),
     ("dryer clean", gate.judge_dryer(0, "Scan: 3 files\n", 0.82), (True, "no structural duplicates above the threshold")),
     (
         "dryer duplicate",
