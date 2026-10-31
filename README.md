@@ -58,11 +58,17 @@ clean
 ## Использование
 
 ```powershell
-$py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py bin\ub-gate.py <путь>              # crapper + dryer
-& $py bin\ub-gate.py <путь> --mutator    # + мутации (медленно)
-& $py bin\ub-gate.py . --changed         # только правки по git
+$py   = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
+$gate = "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py"   # в checkout это bin\ub-gate.py
+cd C:\path\to\project
+& $py $gate .              # crapper + dryer
+& $py $gate . --mutator    # + мутации (медленно)
+& $py $gate . --changed    # только правки по git
 ```
+
+Прогон по всему репозиторию включает фикстуры и тестовые данные. Если в проекте есть
+намеренно плохой код для проверки самого гейта, такой прогон красный по замыслу:
+берите `--changed` или точечные пути (`bin tests`).
 
 Текущие коды: `0` — все ступени PASS, `2` — FAIL (включая ошибки инструментов) или
 ошибка аргументов. Отдельный код `1` для всех ошибок окружения пока не реализован. Пороги: `--crap 10` (по умолчанию),
