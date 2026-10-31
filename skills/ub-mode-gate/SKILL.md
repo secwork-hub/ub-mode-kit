@@ -32,19 +32,21 @@ response_language: ru
 При нестандартном `-Root` использовать интерпретатор из вывода установщика.
 
 ```powershell
-$py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
+$root = "$env:LOCALAPPDATA\ub-mode-kit"   # при установке с -Root здесь ваш путь
+$py   = "$root\.venv\Scripts\python.exe"
+$gate = "$root\ub-gate.py"
 
 # обычный гейт: CRAP < 10 и дубли < 0.82
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" .
+& $py $gate .
 
 # только правки по git (для большого репозитория — иначе утонешь в унаследованном)
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" . --changed
+& $py $gate . --changed
 
 # то же плюс мутации: медленно, зато показывает, какие тесты ничего не ловят
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" . --mutator
+& $py $gate . --mutator
 
 # свои пороги
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" src --crap 15 --dry 0.9
+& $py $gate src --crap 15 --dry 0.9
 ```
 
 Код возврата текущей обёртки: `0` — все ступени PASS, `2` — есть FAIL, включая ошибки

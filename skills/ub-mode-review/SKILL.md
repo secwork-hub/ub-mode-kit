@@ -26,8 +26,10 @@ response_language: ru
 установщика. Пример прогона с мутациями:
 
 ```powershell
-$py = "$env:LOCALAPPDATA\ub-mode-kit\.venv\Scripts\python.exe"
-& $py "$env:LOCALAPPDATA\ub-mode-kit\ub-gate.py" <путь> --mutator
+$root = "$env:LOCALAPPDATA\ub-mode-kit"   # при установке с -Root здесь ваш путь
+$py   = "$root\.venv\Scripts\python.exe"
+$gate = "$root\ub-gate.py"
+& $py $gate <путь> --mutator
 ```
 
 Дальше — строго в этом порядке, потому что каждый следующий шаг дешевле делать на уже
