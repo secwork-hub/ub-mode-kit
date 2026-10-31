@@ -55,6 +55,11 @@ CASES = [
     ("crapper clean", gate.judge_crapper(0, "", 10.0), (True, "every function under the CRAP threshold")),
     ("crapper over threshold", gate.judge_crapper(2, "", 10.0), (False, "CRAP over 10.0")),
     ("crapper tool error", gate.judge_crapper(1, "", 10.0), (False, "tool error (exit 1)")),
+    (
+        "crapper with no coverage data names the test setup, not the code",
+        gate.judge_crapper(2, "CoverageWarning: No data was collected. (no-data-collected)\n", 10.0),
+        (False, "coverage was not collected (no pytest tests ran) - CRAP is not a code verdict here"),
+    ),
     ("dryer clean", gate.judge_dryer(0, "Scan: 3 files\n", 0.82), (True, "no structural duplicates above the threshold")),
     (
         "dryer duplicate",

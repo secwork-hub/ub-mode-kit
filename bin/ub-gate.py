@@ -24,6 +24,8 @@ import sys
 PY = sys.executable
 # mutator's totals row (last one printed): killed, survived, uncovered, sites, score
 TOTALS = re.compile(r"^\s*Total\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+%|-)\s*$")
+# coverage.py's own warning when pytest collected no tests: every function would read 0%.
+CRAP_NO_COVERAGE = "No data was collected"
 
 
 def run(cmd: list[str]) -> tuple[int, str]:
@@ -31,7 +33,11 @@ def run(cmd: list[str]) -> tuple[int, str]:
     return out.returncode, out.stdout + out.stderr
 
 
-def judge_crapper(code: int, _text: str, threshold: float) -> tuple[bool, str]:
+def judge_crapper(code: int, text: str, threshold: float) -> tuple[bool, str]:
+    if code == 2 and CRAP_NO_COVERAGE in text:
+        # pytest collected nothing, so every function scored 0% and CRAP exploded:
+        # the verdict is about the test setup, not about the code.
+        return False, "coverage was not collected (no pytest tests ran) - CRAP is not a code verdict here"
     if code == 2:
         return False, f"CRAP over {threshold}"
     if code != 0:
